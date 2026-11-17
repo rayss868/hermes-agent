@@ -1433,6 +1433,10 @@ def _classify_400(c: _Ctx) -> Verdict:
     verdict = _first_match(msg, _400_TAIL_RULES)
     if verdict is not None:
         return verdict
+    # CLIProxyAPI/relay wraps transient upstream-pool failures as a generic 400.
+    # The same payload usually succeeds on the next route/pool selection, so retry.
+    if "rejected by the upstream provider" in msg:
+        return _v(_R.unknown, should_fallback=True)
     # Generic 400 + large session → probable overflow (Anthropic can return a
     # bare "Error"); proxy shapes are read so a descriptive rejection isn't "bare".
     body_msg = next((m for m in (str(x or "").strip().lower() for x in _body_message_candidates(c.body)) if m), "")
