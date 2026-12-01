@@ -162,7 +162,7 @@ def _build_child_env(*, rpc_endpoint: str, rpc_token: str, tmpdir: str,
     # (PYTHONPATH is in _SAFE_ENV_PREFIXES so it passes the scrub). External project interpreters
     # must not inherit Hermes dependencies (#74817). PM's own interpreter, however, can be a
     # bare bundled Python whose dependencies live in the selected generation, not sys.prefix.
-    from tools.environments.local_pythonpath import (
+    from terminal_backends.local_pythonpath import (
         _strip_hermes_owned_pythonpath, _validated_runtime_venv, _same_path,
     )
     _runtime_path = None
@@ -183,7 +183,8 @@ def _build_child_env(*, rpc_endpoint: str, rpc_token: str, tmpdir: str,
     if _runtime_path is not None:
         _pp_parts.append(_runtime_path)
     if _uses_hermes_python_environment(child_python):
-        _pp_parts.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from hermes_cli._startup_fast import project_root_str
+        _pp_parts.append(project_root_str())
     elif child_python not in _external_env_logged:
         # Surface once per interpreter so "import hermes_constants fails" is diagnosable.
         _external_env_logged.add(child_python)
