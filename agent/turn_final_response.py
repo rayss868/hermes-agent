@@ -253,8 +253,8 @@ def finish_text_response(
     # delivery channel (gateway status message / CLI print). NEVER appended to messages/api_messages:
     # conversation context and the cached prompt prefix stay byte-identical.
     from agent.agent_runtime_helpers import (
-        intent_ack_continuation_mode, looks_like_degenerate_final, promoted_reasoning_announces_action,
-        tool_results_this_turn, trailing_continue_intent,
+        intent_ack_continuation_mode, looks_like_degenerate_final, looks_unfinished_final,
+        promoted_reasoning_announces_action, tool_results_this_turn, trailing_continue_intent,
     )
 
     _ack_mode = intent_ack_continuation_mode(agent)
@@ -361,6 +361,35 @@ def finish_text_response(
         return _verdict("return", stamp_failure(
             partial_result(messages, api_call_count, user_response, error), "truncated", True,
         ))
+
+    _UNFINISHED_NUDGE = (
+        "[System: your previous reply ended mid-sentence or with an unclosed structure "
+        "(open code fence, trailing comma/colon, hanging conjunction, or empty list item). "
+        "Continue EXACTLY where it stopped — do not repeat, restate, or summarise what was "
+        "already written. Finish the response.]"
+    )
+    _unfinished_retries = getattr(agent, "_unfinished_final_retries", 0)
+    if (
+        final_response
+        and _unfinished_retries < 1
+        and not _promoted
+        and getattr(agent, "valid_tool_names", None)
+        and looks_unfinished_final(final_response)
+    ):
+        agent._unfinished_final_retries = _unfinished_retries + 1
+        logger.warning(
+            "%sReply ended mid-structure (%d chars); re-prompting to finish (1/1)",
+            agent.log_prefix, len(final_response),
+        )
+        agent._vprint(
+            f"{agent.log_prefix}🔁 Reply ended mid-structure; re-prompting to finish",
+            force=True,
+        )
+        # Interim assistant row keeps the partial (so the next call can continue it), then nudge.
+        append_message(messages, agent._build_assistant_message(assistant_message, "incomplete"))
+        append_message(messages, {"role": "user", "content": _UNFINISHED_NUDGE})
+        agent._session_messages = messages
+        return _verdict("continue")
 
     final_msg = agent._build_assistant_message(assistant_message, finish_reason)
     if _promoted:

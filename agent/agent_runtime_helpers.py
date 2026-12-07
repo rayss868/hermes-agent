@@ -2830,6 +2830,49 @@ def tool_results_this_turn(messages: list[dict[str, Any]]) -> int:
     return count
 
 
+# A stop-path reply long enough to be substantive yet ending mid-structure: the model returned
+# ``finish_reason="stop"`` while its visible text was cut (sentence, list, or code fence left
+# open). OpenClaude-lineage agents only guard the SSE protocol (stream ended without
+# ``message_stop``); this guards the CONTENT of a stream that completed normally, which no
+# existing guard covers. Conservative by design — a short chat, a terse answer, a table row set,
+# or a reply that simply ends without a full stop must not trip it.
+_UNFINISHED_MIN_CHARS = 400
+_UNFINISHED_SAFE_ENDINGS = (".", "!", "?", "。", "！", "？", "...", "…", "```", ")", "]", "}", '"', "”", "’", ">")
+_UNFINISHED_DANGLING_WORDS = (
+    "dan", "atau", "serta", "yaitu", "karena", "sehingga", "lalu", "tetapi", "namun", "dengan",
+    "and", "or", "but", "so", "then", "because", "which", "that",
+)
+
+
+def looks_unfinished_final(text: str) -> bool:
+    """Whether a completed (``finish_reason="stop"``) reply visibly ended mid-structure.
+
+    Shape-only: true when the text is long, does not end on a safe terminal, and carries at
+    least one dangling signal (trailing comma/colon, an open code fence, a trailing list marker,
+    a hanging conjunction, or a bullet row left empty). Meaning-level truncation is out of
+    scope; this only catches what a reader sees as cut off.
+    """
+    t = (text or "").rstrip()
+    if len(t) < _UNFINISHED_MIN_CHARS:
+        return False
+    last_line = t.rsplit("\n", 1)[-1].strip()
+    # A safe ending on the last visible line settles it: a full sentence/list item closed out.
+    if last_line.endswith(_UNFINISHED_SAFE_ENDINGS):
+        return False
+    if t.count("```") % 2 == 1:
+        return True  # an open code fence: the block was never closed
+    if last_line.endswith((",", ";", ":")):
+        return True
+    tail_word = re.sub(r"[^\w]+$", "", last_line).rsplit(" ", 1)[-1].lower() if last_line else ""
+    if tail_word in _UNFINISHED_DANGLING_WORDS:
+        return True
+    if last_line in ("-", "*", "•", "…", "–", "—"):
+        return True
+    if re.fullmatch(r"[-*•]\s*", last_line):
+        return True  # a list marker with nothing after it
+    return False
+
+
 # Narrow "trailing continue-intent" detector for the stall guard (agent.stall_guards): only the
 # message TAIL announcing a next action, so mid-sentence "I will" never trips it.
 _TRAILING_CONTINUE_INTENT_RE = re.compile(
