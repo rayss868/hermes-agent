@@ -1752,6 +1752,8 @@ def _run_conversation_turn(
     agent._repetition_retry_count = 0
     # A stop-path reply that ended mid-structure is re-prompted once per turn to finish it.
     agent._unfinished_final_retries = 0
+    # A stop after tool work that narrates a next action is re-prompted once per turn to continue.
+    agent._stop_mid_task_retries = 0
 
     s = _LoopState(
         system_message=system_message, moa_config=moa_config,

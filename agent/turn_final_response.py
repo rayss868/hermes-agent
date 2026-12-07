@@ -278,6 +278,46 @@ def finish_text_response(
     # fragment. Same scope knob and the SAME bounded counter as the ack continuation; the nudge
     # row itself closes the tool-work window, so a second fragment ends the turn as the answer.
     _tool_rows = tool_results_this_turn(messages)
+    # Skenario 2: model baru saja jalanin tool, lalu stop dengan teks padahal
+    # tugas belum selesai (tidak ada tool call berikutnya, dan teks akhir tidak
+    # tampak seperti jawaban final yang utuh). Re-prompt supaya lanjut eksekusi.
+    _CONTINUE_NUDGE = (
+        "[System: you just executed tool calls but stopped with a text reply instead of "
+        "continuing the task. If there are more steps to execute, issue the next tool call "
+        "now. Do not narrate a plan or restate intent — act. If the task is genuinely "
+        "finished, end with a clear final answer.]"
+    )
+    _stop_mid_task_retries = getattr(agent, "_stop_mid_task_retries", 0)
+    _mid_task_text = (final_response or "").strip()
+    if (
+        bool(getattr(agent, "_stall_guards", True))
+        and _mid_task_text
+        and finish_reason == "stop"
+        and not _promoted
+        and not assistant_message.tool_calls
+        and _tool_rows > 0
+        and _stop_mid_task_retries < 1
+        # Conservative: only a SHORT narration-like stop, never a long final answer.
+        and len(_mid_task_text) < 600
+        and not _mid_task_text.endswith((".", "!", "?", "。", "！", "？", "...", "…", "```", ")", "]", "}"))
+        and any(tok in _mid_task_text.lower() for tok in (
+            "let me", "i'll", "i will", "next step", "now i", "sekarang aku", "aku akan",
+            "selanjutnya", "berikutnya", "lanjut", "checking", "running", "looking",
+        ))
+    ):
+        agent._stop_mid_task_retries = _stop_mid_task_retries + 1
+        logger.warning(
+            "%sStop mid-task after tool results (%d tool rows) — re-prompting to continue",
+            agent.log_prefix, _tool_rows,
+        )
+        agent._vprint(
+            f"{agent.log_prefix}🔁 Stopped mid-task; re-prompting to continue",
+            force=True,
+        )
+        append_message(messages, agent._build_assistant_message(assistant_message, "incomplete"))
+        append_message(messages, {"role": "user", "content": _CONTINUE_NUDGE})
+        agent._session_messages = messages
+        return _verdict("continue")
     _degenerate_final = (
         bool(getattr(agent, "_stall_guards", True))
         and _ack_mode != "off"
