@@ -18,7 +18,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from agent.error_classifier import FailoverReason
 from agent.message_metadata import append_message
 from agent.message_sanitization import close_interrupted_tool_sequence
-from agent.repetition_guard import is_repetition_dominated
+from agent.repetition_guard import (
+    MAX_REPETITION_RETRIES, REPETITION_RETRY_NUDGE, is_repetition_dominated,
+)
 from agent.turn_api_call import stop_thinking_spinner
 from agent.turn_failure_copy import content_policy_copy, provider_label_for, site_copy, stamp_failure
 from agent.turn_retry_state import TurnRetryState
@@ -475,8 +477,29 @@ def recover_from_truncation(
         compression_attempts=compression_attempts,
     )
     if getattr(response, "_runaway_repetition", False):
-        # The streaming call cut a live repetition loop: a continuation would only re-enter it,
-        # whatever the partial or its tool calls look like.
+        # The streaming call cut a live repetition loop: a plain continuation would only re-enter
+        # it, whatever the partial or its tool calls look like. Retry the turn anyway (bounded),
+        # because the alternative is the user seeing only the error copy and resending by hand.
+        # The cut bytes are NOT replayed (#112764): a hidden placeholder keeps role alternation and
+        # the nudge tells the model to change approach, so the same loop is not re-seeded.
+        _visits = getattr(agent, "_repetition_retry_count", 0)
+        if _visits < MAX_REPETITION_RETRIES:
+            agent._repetition_retry_count = _visits + 1
+            from agent.agent_runtime_helpers_placeholders import hidden_interrupt_placeholder_row
+            logger.warning(
+                "%sStream cut mid-loop; retrying with a change-approach nudge (%d/%d)",
+                agent.log_prefix, _visits + 1, MAX_REPETITION_RETRIES,
+            )
+            agent._vprint(
+                f"{agent.log_prefix}🔁 Repetition loop cut; retrying with a different approach "
+                f"({_visits + 1}/{MAX_REPETITION_RETRIES})", force=True,
+            )
+            # The partial is dropped by design; only a neutral, invisible row survives so the
+            # next request keeps strict role alternation (assistant placeholder, then user nudge).
+            append_message(st.messages, hidden_interrupt_placeholder_row())
+            append_message(st.messages, {"role": "user", "content": REPETITION_RETRY_NUDGE})
+            agent._session_messages = st.messages
+            return st.done("continue")
         line, user_response, error = _REPETITION_STREAM_CUT
         agent._vprint(f"{agent.log_prefix}{line}", force=True, diagnostic=True)
         return st.end_turn(user_response, error)
@@ -527,6 +550,25 @@ def recover_from_truncation(
 
     abort = _abort_reason(agent, _trunc_content, _trunc_has_tool_calls)
     if abort is not None:
+        if abort is _REPETITION_DOMINATED:
+            # Same retry logic as the stream-cut path: attempt a change-approach nudge
+            # up to MAX_REPETITION_RETRIES times before aborting the turn.
+            _visits = getattr(agent, "_repetition_retry_count", 0)
+            if _visits < MAX_REPETITION_RETRIES:
+                agent._repetition_retry_count = _visits + 1
+                from agent.agent_runtime_helpers_placeholders import hidden_interrupt_placeholder_row
+                logger.warning(
+                    "%sLength-path repetition abort; retrying with a change-approach nudge (%d/%d)",
+                    agent.log_prefix, _visits + 1, MAX_REPETITION_RETRIES,
+                )
+                agent._vprint(
+                    f"{agent.log_prefix}🔁 Repetition loop cut; retrying with a different approach "
+                    f"({_visits + 1}/{MAX_REPETITION_RETRIES})", force=True,
+                )
+                append_message(st.messages, hidden_interrupt_placeholder_row())
+                append_message(st.messages, {"role": "user", "content": REPETITION_RETRY_NUDGE})
+                agent._session_messages = st.messages
+                return st.done("continue")
         line, user_response, error = abort
         agent._vprint(f"{agent.log_prefix}{line}", force=True, diagnostic=True)
         return st.end_turn(user_response, error)

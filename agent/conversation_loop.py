@@ -1747,6 +1747,9 @@ def _run_conversation_turn(
     agent._ephemeral_reasoning_off = False
     agent._auth_pool_refresh_counts = {}
     agent._last_turn_usage = None
+    # Repetition-loop retries are turn-scoped: a stream cut mid-loop is retried with a
+    # change-approach nudge (bounded by MAX_REPETITION_RETRIES) instead of ending the turn.
+    agent._repetition_retry_count = 0
 
     s = _LoopState(
         system_message=system_message, moa_config=moa_config,

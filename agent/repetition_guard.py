@@ -28,6 +28,19 @@ _DOMINANCE_RATIO = 0.5
 # to know the reply degenerated and was cut off.
 REPETITION_LOOP_INTERRUPTED = "[the reply degenerated into a repetition loop and was interrupted]"
 
+# A live stream cut by a runaway loop is retried up to this many times inside the same turn,
+# each retry nudged to change approach. Without a retry the user only ever gets the error copy
+# and must resend by hand; the looped bytes are never replayed (see REPETITION_LOOP_INTERRUPTED),
+# only a hidden placeholder keeps role alternation, so a retry cannot re-seed the same loop.
+MAX_REPETITION_RETRIES = 3
+
+REPETITION_RETRY_NUDGE = (
+    "[System: your previous reply degenerated into a repetition loop and was cut off mid-write. "
+    "Do not use the same wording, structure, or layout again. Take a different approach: change "
+    "the format, summarise instead of enumerating, drop to a smaller step of the task, or answer "
+    "shorter. Never re-emit the cut text.]"
+)
+
 # Sampling bounds keep the general path linear in output size with a small,
 # fixed multiplier. A dominant contiguous run necessarily crosses many of
 # these evenly spaced anchors.

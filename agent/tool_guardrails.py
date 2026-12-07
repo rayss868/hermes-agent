@@ -254,36 +254,39 @@ def classify_tool_failure(tool_name: str, result: str | None) -> tuple[bool, str
 _DECISION_MESSAGES: dict[str, str] = {
     "repeated_exact_failure_block": (
         "Blocked {tool_name}: the same tool call failed {count} times with identical arguments. "
-        "Stop retrying it unchanged; change strategy or explain the blocker."
+        "CHANGE YOUR WAY: do not retry the same call. Switch to a different tool, different arguments, "
+        "or a different approach entirely. If the blocker is external, report it and move on to the next task."
     ),
     "idempotent_no_progress_block": (
         "Blocked {tool_name}: this read-only call returned the same result {count} times. "
-        "Stop repeating it unchanged; use the result already provided or try a different query."
+        "CHANGE YOUR WAY: use the result already provided, try a different query, or move to a different tool. "
+        "Do not repeat the same call unchanged."
     ),
     "repeated_successful_call_block": (
         "Blocked {tool_name}: the same successful call ran {count} times with identical arguments. "
-        "Do not repeat a state-changing action unchanged; use its result or take a different step."
+        "CHANGE YOUR WAY: do not repeat a state-changing action unchanged. Use its result or take a different step."
     ),
     "same_tool_failure_halt": (
         "Stopped {tool_name}: it failed {count} times this turn. "
-        "Stop retrying the same failing tool path and choose a different approach."
+        "CHANGE YOUR WAY: stop retrying the same failing tool path. Choose a completely different approach."
     ),
     "repeated_exact_failure_warning": (
-        "{tool_name} has failed {count} times with identical arguments. This looks like a loop; "
-        "inspect the error and change strategy instead of retrying it unchanged."
+        "{tool_name} has failed {count} times with identical arguments. This looks like a loop. "
+        "CHANGE YOUR WAY: inspect the error, diagnose the root cause, and try a different approach. "
+        "Do not retry the same call unchanged."
     ),
     "idempotent_no_progress_warning": (
-        "{tool_name} returned the same result {count} times. Use the result already provided "
-        "or change the query instead of repeating it unchanged."
+        "{tool_name} returned the same result {count} times. "
+        "CHANGE YOUR WAY: use the result already provided, change the query, or switch to a different tool."
     ),
     "identical_call_streak_halt": (
         "Stopped {tool_name}: the same call with identical arguments returned the same result "
-        "{count} times in a row. Stop repeating it unchanged; use the result already provided or change strategy."
+        "{count} times in a row. CHANGE YOUR WAY: stop repeating it unchanged. Use the result already provided or change strategy entirely."
     ),
     "identical_cycle_halt": (
         "Stopped {tool_name}: the same repeating cycle of tool calls (period {period}) with identical "
-        "arguments and identical results has run {count} times. Repeating the batch unchanged is not "
-        "progress; use the results already provided or change strategy."
+        "arguments and identical results has run {count} times. CHANGE YOUR WAY: repeating the batch unchanged is not "
+        "progress. Use the results already provided or change strategy entirely."
     ),
     "loop_web_search_cap": (
         "Blocked web_search: this turn has already made {cap} web searches, the per-turn limit. "
@@ -673,6 +676,8 @@ def _tool_failure_recovery_hint(tool_name: str, count: int) -> str:
         f"{tool_name} has failed {count} times this turn. This looks like a loop. "
         "Do not switch to text-only replies; keep using tools, but diagnose before retrying. "
         "First inspect the latest error/output and verify your assumptions. "
+        "CHANGE YOUR WAY: do not retry the same call. If the blocker is external, report it "
+        "and move on to the next task. "
     )
     if tool_name == "terminal":
         return common + (
@@ -683,7 +688,8 @@ def _tool_failure_recovery_hint(tool_name: str, count: int) -> str:
     return common + (
         "Try different arguments, a narrower query/path, an absolute path when relevant, "
         "or a different tool that can make progress. If the blocker is external, report "
-        "the blocker after one diagnostic attempt instead of repeating the same failing path."
+        "the blocker after one diagnostic attempt instead of repeating the same failing path. "
+        "Do not retry the same call unchanged."
     )
 
 
